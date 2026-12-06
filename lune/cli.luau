@@ -24,6 +24,7 @@ local serde = require("@lune/serde")
 local stdio = require("@lune/stdio")
 local task = require("@lune/task")
 
+local createEngine = require("./engine")
 local createNetwork = require("./network")
 
 export type Config = {
@@ -61,7 +62,7 @@ local PLACE_FILE = "lunetest.rbxl" -- binary: ~7x faster to load than XML on big
 -- Specs that needed Studio last time, keyed by name with a hash of their source, so the
 -- next run sends them straight there instead of waiting them out in Lune again.
 local CACHE_FILE = "lunetest.cache.json"
-local CACHE_VERSION = 1
+local CACHE_VERSION = 2 -- bump when Lune learns more of the engine, so cached specs get retried
 -- Held for the whole run: { port, token }. Two runs in one project would rebuild the same
 -- place file and close each other's Studio windows.
 local LOCK_FILE = "lunetest.lock"
@@ -203,6 +204,9 @@ local function loadPlace(waitTimeout: number): (any, (any) -> any, any)
 		if string.match(key, "^%u") then -- Instance, Vector3, CFrame, Enum, ...
 			globals[key] = value
 		end
+	end
+	for key, value in createEngine(game, realmGlobals.realm) do -- what Lune's roblox library leaves out
+		globals[key] = value
 	end
 	globals.game = game
 	globals.workspace = game:GetService("Workspace")

@@ -124,6 +124,20 @@ local function Signal(queue: boolean?)
 		end
 	end
 
+	-- Roblox's own delivery: the connections that exist when the event fires, newest
+	-- first, skipping any that disconnect before their turn. Returns the function that
+	-- delivers, so the caller decides whether that happens now or deferred.
+	function signal:Capture(): (...any) -> ()
+		local captured = table.clone(connections)
+		return function(...)
+			for index = #captured, 1, -1 do
+				if captured[index].Connected then
+					spawnIn(captured[index].realm, captured[index].fn, ...)
+				end
+			end
+		end
+	end
+
 	function signal:HasConnections(): boolean
 		return #connections > 0
 	end
@@ -177,6 +191,16 @@ return function(game: any, waitTimeout: number)
 			player.UserId = 1
 			player.Parent = Players
 			Players.LocalPlayer = player
+			-- The containers every player gets, filled from the Starter services the way
+			-- the engine fills them on join. Scripts inside are copied but never started.
+			for class, starter in { PlayerGui = "StarterGui", Backpack = "StarterPack" } do
+				local container = roblox.Instance.new(class)
+				for _, child in game:GetService(starter):GetChildren() do
+					child:Clone().Parent = container
+				end
+				container.Parent = player
+			end
+			roblox.Instance.new("StarterGear").Parent = player -- stays empty
 			playerAdded:Fire(player)
 		end
 		return player
@@ -267,6 +291,42 @@ return function(game: any, waitTimeout: number)
 	end)
 	roblox.implementMethod("RemoteFunction", "InvokeClient", function(self, target, ...)
 		return invoke(self, "OnClientInvoke", "toClient", copyArgs(...))
+	end)
+
+	-- BindableEvents never cross the network but copy their arguments the same way, and
+	-- unlike remotes they drop fires nobody is listening to.
+	local bindableEvents: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
+	local function eventOf(self: any): any
+		bindableEvents[self] = bindableEvents[self] or Signal()
+		return bindableEvents[self]
+	end
+	roblox.implementProperty("BindableEvent", "Event", function(self)
+		local signal = eventOf(self)
+		return { Connect = signal.Connect, Once = signal.Once, Wait = signal.Wait } -- no Fire: that's the instance's
+	end)
+	-- Handlers run inside Fire unless the place opts into deferred signals.
+	local deferred = game:GetService("Workspace").SignalBehavior == (roblox :: any).Enum.SignalBehavior.Deferred
+	roblox.implementMethod("BindableEvent", "Fire", function(self, ...)
+		local args = copyArgs(...)
+		local deliver = eventOf(self):Capture()
+		if deferred then
+			task.defer(deliver, table.unpack(args, 1, args.n))
+		else
+			deliver(table.unpack(args, 1, args.n))
+		end
+	end)
+	roblox.implementProperty("BindableFunction", "OnInvoke", function(_self: any): any
+		error("OnInvoke is a callback member of BindableFunction; you can only set the callback value, get is not available", 0)
+	end, function(self: any, fn: any)
+		callbacks[self] = callbacks[self] or {}
+		callbacks[self].OnInvoke = if fn then { fn = fn, realm = currentRealm() } else nil :: any
+	end)
+	roblox.implementMethod("BindableFunction", "Invoke", function(self, ...)
+		return invoke(self, "OnInvoke", "invoke", copyArgs(...))
+	end)
+
+	roblox.implementMethod("Players", "GetPlayerFromCharacter", function(_, character)
+		return if player and character ~= nil and player.Character == character then player else nil
 	end)
 
 	roblox.implementMethod("RunService", "IsServer", function()

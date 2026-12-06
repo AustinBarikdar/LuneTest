@@ -31,7 +31,7 @@ $ lune run test
 [lunetest] 2 of 3 e2e specs need Studio
 [lunetest] running in Studio (in the background)...
   PASS  [server] Combat/RaycastSpec › ray into empty space hits nothing  (studio)
-  PASS  [client] HudSpec › PlayerGui exists  (studio)
+  PASS  [client] ExampleClientSpec › has a character  (studio)
 
 [lunetest] 5 passed, 1 failed (8.06s)
 ```

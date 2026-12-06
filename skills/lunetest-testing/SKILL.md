@@ -47,7 +47,7 @@ Prefer `lune run test unit <Filter>` while working. Plain `lune run test` and `l
 | `tests/unit/` | Plain functions, data, math, parsing, state machines, and RemoteEvent / packet flows (via `LuneTest.network`) | Inside Lune, instantly |
 | `tests/e2e/server/` | Needs the real server: physics, raycasts, characters, DataStores, engine services | Tried in Lune, then Studio if it fails there |
 | `tests/e2e/shared/` | Shared modules that need a live game | Same, on the server |
-| `tests/e2e/client/` | Needs a real client: `LocalPlayer.Character`, PlayerGui, UI, input | Same, on the client |
+| `tests/e2e/client/` | Needs a real client: `LocalPlayer.Character`, UI layout, input | Same, on the client |
 
 Write many unit tests and few e2e tests. Unit tests give an answer in milliseconds, so you can run them constantly; e2e tests are for the handful of things only the real engine can show. If logic is hard to unit test because it's tangled with engine calls, the better fix is usually to pull the logic into a plain function and unit test that.
 

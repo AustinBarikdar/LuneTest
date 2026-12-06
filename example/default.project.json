@@ -6,6 +6,12 @@
       "Shared": {
         "$path": "src/shared"
       }
+    },
+    "StarterGui": {
+      "Hud": { "$className": "ScreenGui" }
+    },
+    "StarterPack": {
+      "Sword": { "$className": "Tool" }
     }
   }
 }
