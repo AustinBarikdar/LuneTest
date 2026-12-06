@@ -161,6 +161,41 @@ Instance.new = function(className: string, parent: any): any
 	return instance
 end
 
+-- In-memory DataStores, off until a spec calls LuneTest.datastores.use(). Store name
+-- (plus "/scope" when one is given) -> key -> value.
+local stores: { [string]: { [string]: any } }? = nil
+local storeNames: { [any]: string } = setmetatable({}, { __mode = "k" }) :: any
+
+-- What comes back from a DataStore is a copy, and only plain data can go in.
+local function storable(value: any): any
+	local kind = type(value)
+	if kind == "table" then
+		local out = {}
+		for key, child in value do
+			out[key] = storable(child)
+		end
+		return out
+	elseif kind == "userdata" or kind == "function" or kind == "thread" then
+		error(`DataStores can't store a {typeof(value)}`, 0)
+	end
+	return value
+end
+
+local datastores = {}
+
+-- Turns the in-memory DataStores on, optionally filled from `seed`, and returns the
+-- live contents so a spec can read what its code saved.
+function datastores.use(seed: { [string]: { [string]: any } }?): { [string]: { [string]: any } }
+	local fresh = storable(seed or {})
+	stores = fresh
+	return fresh
+end
+
+-- Back to the real behaviour: GetDataStore throws, like in an unpublished place.
+function datastores.reset()
+	stores = nil
+end
+
 -- Methods with no dependence on physics, rendering or the network. `realm` says whether
 -- the calling thread is acting as the server or the client.
 local function implementMethods(realm: () -> string)
@@ -168,17 +203,75 @@ local function implementMethods(realm: () -> string)
 
 	-- A place opened from a local file has no DataStores: the real engine throws these
 	-- from GetDataStore, which is what libraries like ProfileStore look for before
-	-- switching to their in-memory mode.
-	for _, method in { "GetDataStore", "GetGlobalDataStore", "GetOrderedDataStore" } do
-		implement("DataStoreService", method, function()
-			error(
-				if realm() == "client"
-					then "DataStore can't be accessed from client"
-					else "You must publish this place to the web to access DataStore.",
-				0 -- engine errors carry no script position
-			)
-		end)
+	-- switching to their in-memory mode. A spec can opt into in-memory stores instead
+	-- with LuneTest.datastores.use().
+	local function getStore(class: string, name: string, scope: string?): any
+		if realm() == "client" then
+			error("DataStore can't be accessed from client", 0) -- engine errors carry no script position
+		elseif not stores then
+			error("You must publish this place to the web to access DataStore.", 0)
+		end
+		local fullName = if scope and scope ~= "global" then `{name}/{scope}` else name
+		stores[fullName] = stores[fullName] or {}
+		local store = (roblox :: any).Instance.new(class)
+		store.Name = name
+		storeNames[store] = fullName
+		return store
 	end
+	implement("DataStoreService", "GetDataStore", function(_, name: string, scope: string?)
+		return getStore("DataStore", name, scope)
+	end)
+	implement("DataStoreService", "GetOrderedDataStore", function(_, name: string, scope: string?)
+		return getStore("OrderedDataStore", name, scope)
+	end)
+	implement("DataStoreService", "GetGlobalDataStore", function()
+		return getStore("DataStore", "global")
+	end)
+
+	-- ponytail: values only. No DataStoreKeyInfo, versions, budgets, throttling or
+	-- GetSortedAsync, and calls don't yield; add them when a spec needs them.
+	local function keysOf(self: any, key: any): { [string]: any }
+		if type(key) ~= "string" or #key == 0 or #key > 50 then
+			error("DataStore keys must be strings of 1 to 50 characters", 0)
+		elseif not stores then
+			error("You must publish this place to the web to access DataStore.", 0)
+		end
+		local fullName = storeNames[self]
+		stores[fullName] = stores[fullName] or {}
+		return stores[fullName]
+	end
+	implement("GlobalDataStore", "GetAsync", function(self: any, key: string)
+		return storable(keysOf(self, key)[key])
+	end)
+	implement("GlobalDataStore", "SetAsync", function(self: any, key: string, value: any)
+		if value == nil then
+			error("DataStores can't store nil; use RemoveAsync", 0)
+		end
+		keysOf(self, key)[key] = storable(value)
+	end)
+	implement("GlobalDataStore", "UpdateAsync", function(self: any, key: string, transform: (any) -> any)
+		local keys = keysOf(self, key)
+		local value = transform(storable(keys[key]))
+		if value == nil then
+			return nil -- returning nil cancels the write
+		end
+		keys[key] = storable(value)
+		return storable(value)
+	end)
+	implement("GlobalDataStore", "IncrementAsync", function(self: any, key: string, delta: number?)
+		local keys = keysOf(self, key)
+		if keys[key] ~= nil and type(keys[key]) ~= "number" then
+			error("IncrementAsync needs the stored value to be a number", 0)
+		end
+		keys[key] = (keys[key] or 0) + (delta or 1)
+		return keys[key]
+	end)
+	implement("GlobalDataStore", "RemoveAsync", function(self: any, key: string)
+		local keys = keysOf(self, key)
+		local old = keys[key]
+		keys[key] = nil
+		return old
+	end)
 	implement("DataStoreOptions", "SetExperimentalFeatures", function() end)
 
 	implement("Debris", "AddItem", function(_, item: any, lifetime: number?)
@@ -228,7 +321,7 @@ local function implementMethods(realm: () -> string)
 	end)
 end
 
-return function(game: any, realm: () -> string): { [string]: any }
+return function(game: any, realm: () -> string): ({ [string]: any }, typeof(datastores))
 	implementMethods(realm)
 	-- What a place opened from a local file reports, which is how the Studio run sees it.
 	game.PlaceId = 0
@@ -246,5 +339,6 @@ return function(game: any, realm: () -> string): { [string]: any }
 		RaycastParams = filterParams("RaycastParams", { IgnoreWater = false }),
 		OverlapParams = filterParams("OverlapParams", { MaxParts = 0 }),
 		typeof = typeofRoblox,
-	}
+	},
+		datastores
 end

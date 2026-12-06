@@ -199,6 +199,20 @@ remotes = {
 },
 ```
 
+
+## Testing DataStore code without Studio
+
+In unit specs, `LuneTest.datastores.use(seed)` replaces `DataStoreService` with in-memory stores. `seed` is `{ [storeName] = { [key] = value } }`, and the table it returns is the live contents, so assert on it directly after the code under test has saved.
+
+```lua
+local data = LuneTest.datastores.use({ PlayerData = { Player_1 = { coins = 50 } } })
+-- ...run code that calls DataStoreService:GetDataStore("PlayerData")...
+expect(data.PlayerData.Player_1.coins).toBe(60)
+LuneTest.datastores.reset()
+```
+
+Call `reset()` at the end of each test that calls `use()`. Supported: `GetAsync`, `SetAsync`, `UpdateAsync`, `IncrementAsync`, `RemoveAsync`. Not supported: key info, versions, `GetSortedAsync`. Without `use()`, `GetDataStore` throws as it does in an unpublished place, and it is nil in Studio, so use it in `tests/unit/` only.
+
 ## e2e specs
 
 Same format, placed under `tests/e2e/server`, `shared` or `client`. Client specs start after the local character has spawned. Each test has a timeout (30 seconds unless the config changes it), so prefer `WaitForChild(name, 10)` with a real limit over waiting forever.

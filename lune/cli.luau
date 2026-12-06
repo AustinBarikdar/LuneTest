@@ -196,7 +196,7 @@ end
 -- Loads the built place and gives ModuleScripts a Roblox-like require(), so the same
 -- runtime and specs run here without Studio. Modules load once per realm (server/client)
 -- so network.client() code sees its own copy, like a real client would.
-local function loadPlace(waitTimeout: number): (any, (any) -> any, any)
+local function loadPlace(waitTimeout: number): (any, (any) -> any, any, any)
 	local game = roblox.deserializePlace(fs.readFile(PLACE_FILE))
 	local network, realmGlobals = createNetwork(game, waitTimeout)
 
@@ -206,7 +206,8 @@ local function loadPlace(waitTimeout: number): (any, (any) -> any, any)
 			globals[key] = value
 		end
 	end
-	for key, value in createEngine(game, realmGlobals.realm) do -- what Lune's roblox library leaves out
+	local engineGlobals, datastores = createEngine(game, realmGlobals.realm)
+	for key, value in engineGlobals do -- what Lune's roblox library leaves out
 		globals[key] = value
 	end
 	globals.game = game
@@ -237,7 +238,7 @@ local function loadPlace(waitTimeout: number): (any, (any) -> any, any)
 		return cache[module]
 	end
 	globals.require = requireModule
-	return game, requireModule, network
+	return game, requireModule, network, datastores
 end
 
 -- macOS: pids of the Studio instances running our test place. It always gets its own
@@ -572,10 +573,11 @@ local function run(config: Config)
 	end
 	build()
 
-	local game, requireModule, network = loadPlace(LUNE_WAIT)
+	local game, requireModule, network, datastores = loadPlace(LUNE_WAIT)
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local LuneTest = requireModule(ReplicatedStorage.LuneTest)
 	LuneTest.network = network -- unit specs only; Studio has the real network
+	LuneTest.datastores = datastores -- unit specs only; Studio has the real DataStoreService
 	local specs = ReplicatedStorage.LuneTestSpecs
 	local e2eFolders = {
 		{ label = "[server] ", folder = game:GetService("ServerScriptService").LuneTestSpecs:FindFirstChild("Server") },
@@ -595,6 +597,7 @@ local function run(config: Config)
 			filters = filterList,
 			timeout = config.testTimeout,
 		}))
+		datastores.reset() -- a unit spec that left them on must not sway the e2e attempt
 	end
 
 	local e2eSpecs = 0

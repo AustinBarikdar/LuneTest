@@ -14,7 +14,7 @@ and tests that need the real engine run in Studio or on Roblox's own servers.
 [![License: MIT](https://img.shields.io/badge/license-MIT-4ade80?labelColor=1b2550)](LICENSE)
 [![Strict Luau](https://img.shields.io/badge/luau---!strict-9db4ff?labelColor=1b2550)](#writing-specs)
 
-[**Website**](https://austinbarikdar.github.io/LuneTest/) · [Quick start](#quick-start) · [Writing specs](#writing-specs) · [Simulated network](#simulated-network-unit-specs) · [CI/CD](#cicd) · [AI agents](#ai-coding-agents) · [Contributing](#contributing)
+[**Website**](https://austinbarikdar.github.io/LuneTest/) · [Quick start](#quick-start) · [Writing specs](#writing-specs) · [Simulated network](#simulated-network-unit-specs) · [Fake DataStores](#fake-datastores-unit-specs) · [CI/CD](#cicd) · [AI agents](#ai-coding-agents) · [Contributing](#contributing)
 
 </div>
 
@@ -129,6 +129,7 @@ The exit code is 0 when everything passes and 1 when something fails, so it work
 - [Writing specs](#writing-specs)
 - [Lune first, Studio fallback](#lune-first-studio-fallback-e2e-specs)
 - [Simulated network](#simulated-network-unit-specs)
+- [Fake DataStores](#fake-datastores-unit-specs)
 - [Remotes table](#remotes-table)
 - [CI/CD](#cicd)
 - [AI coding agents](#ai-coding-agents)
@@ -277,9 +278,10 @@ Unit specs get:
 - **The Rojo-built place:** `game`, `workspace`, `script`, and `require` of any ModuleScript in it.
 - **Lune's Roblox types:** `Instance`, `Vector3`, `CFrame`, `Enum` and the rest.
 - **`task`.**
-- **The simulated network** (below).
+- **The simulated network** and **fake DataStores** (both below).
+- **The engine pieces listed under [What Lune emulates](#what-lune-emulates).**
 
-Engine behavior is not there: no physics, no characters, no DataStores. Put tests that need those in `e2e`.
+The rest of the engine is not there: no physics, no characters, no input. Put tests that need those in `e2e`.
 
 ## Lune first, Studio fallback (e2e specs)
 
@@ -295,11 +297,27 @@ Many specs written for Studio pass in Lune too. So LuneTest tries every e2e spec
 
 - **In Lune:** server and shared specs run as the simulated server, and client specs run as the simulated client.
 - **A spec with any failure in Lune is rerun in Studio.** This covers a real bug, a missing engine feature like `workspace:Raycast`, and a character that doesn't exist. Studio's result is final, so a gap in Lune can never produce a false failure.
-- **The Lune attempt is fast.** A spec stops at its first failure, and each test gets 5 seconds, so specs that need Studio hand over quickly.
+- **The Lune attempt is fast.** A spec stops at its first failure, and each test gets 2 seconds, so specs that need Studio hand over quickly.
 - **Studio only runs the specs that fell back,** and it doesn't open at all if everything passed in Lune.
 - **Each line says where the test ran:** `(lune)` or `(studio)`.
 - **Studio-only specs are remembered.** LuneTest saves which specs needed Studio in `lunetest.cache.json`, keyed by a fingerprint of each spec file. On the next run they go straight to Studio without retrying in Lune. Editing a spec file makes LuneTest retry it in Lune.
 - **`lune run test --fresh` retries everything in Lune.** The fingerprint only covers the spec file itself, so use this after fixing a module a cached spec depends on.
+- **`lune run test --why` says why each spec fell back.** It prints the first failure each one hit in Lune, for example `Raycast is not a valid member of Workspace`, so you can see whether a spec needs the real engine or could be restructured to stay in Lune.
+
+### What Lune emulates
+
+Lune's Roblox library gives instances and datatypes but little engine behavior. LuneTest adds the parts that are plain bookkeeping, and nothing that would need physics, rendering or input:
+
+| Area | What works in Lune |
+| --- | --- |
+| Place | `game.PlaceId`, `GameId`, `JobId`, `CreatorId`, `PlaceVersion` and the private server ids report what a local test place reports in Studio (0 or empty). `game:IsLoaded()` is true on the client and false on the server. `game:BindToClose` is accepted on the server. |
+| Datatypes | `TweenInfo`, `RaycastParams`, `OverlapParams` and `Random`, with `typeof` returning their names. `Random` is deterministic for a seed but does not give Roblox's exact numbers. |
+| Instances | `Instance.new(class, parent)` honors the parent. A new `Humanoid` has 100 health. `WaitForChild` waits. |
+| Player | The simulated player has a `PlayerGui` filled from StarterGui, a `Backpack` filled from StarterPack, and an empty `StarterGear`. `Players:GetPlayerFromCharacter` works. There is no character. |
+| Events | `BindableEvent` and `BindableFunction`, following the place's `SignalBehavior`. Remotes and `RunService` frame events come from the simulated network. |
+| Services | `DataStoreService` throws the same errors as an unpublished place (or use the fake DataStores below). `Debris:AddItem`, `HttpService:GenerateGUID`, `workspace:GetServerTimeNow`, `Keyframe` markers, `ParticleEmitter:Emit`. |
+
+Each of these is held by a spec in `example/tests/e2e` that passes both in Lune and in Studio. Change events such as `AttributeChanged`, `ChildAdded`, `Destroying` and `Humanoid.Died` are not emulated, so specs that rely on them run in Studio.
 
 Set `fallback = false` in the config to always run e2e specs in Studio.
 
@@ -355,6 +373,45 @@ How it behaves:
 ### Custom packet handlers
 
 No setup is needed for libraries built on remotes. If your packet module lets you replace its transport, you can test the logic without remotes instead. Call the server handler directly inside `network.server(function() ... end)` with the data your client code produced in `network.client`.
+
+
+## Fake DataStores (unit specs)
+
+`LuneTest.datastores` swaps `DataStoreService` for in-memory stores inside Lune. You fill them with a table and read what your code saved back as a table, so save and load logic can be tested without Studio or a published place.
+
+```lua
+local DataStoreService = game:GetService("DataStoreService")
+local LuneTest = require(ReplicatedStorage.LuneTest)
+local expect, datastores = LuneTest.expect, LuneTest.datastores
+
+return {
+	["a returning player keeps their coins"] = function()
+		-- store name -> key -> value
+		local data = datastores.use({
+			PlayerData = { Player_1 = { coins = 50 } },
+		})
+
+		local store = DataStoreService:GetDataStore("PlayerData")
+		store:UpdateAsync("Player_1", function(old: { coins: number })
+			old.coins += 10
+			return old
+		end)
+
+		expect(data.PlayerData.Player_1.coins).toBe(60)
+		datastores.reset()
+	end,
+}
+```
+
+| Function | What it does |
+| --- | --- |
+| `datastores.use(seed?)` | Turns the fake stores on, filled from `seed`, and returns the live contents. A store opened with a scope is listed as `"Name/scope"`. |
+| `datastores.reset()` | Turns them off again. `GetDataStore` then throws "You must publish this place...", as it does in an unpublished place. |
+
+- **Off by default.** Until a spec calls `use()`, DataStores behave as they do in the Studio run, so libraries that detect "no DataStore access" (ProfileStore, for example) keep using their own mock mode.
+- **What works:** `GetAsync`, `SetAsync`, `UpdateAsync`, `IncrementAsync` and `RemoveAsync`. Values are copied going in and coming out, and saving an Instance or a function throws.
+- **What doesn't:** key info and versions, `GetSortedAsync`, request budgets and throttling. Calls also return immediately instead of yielding.
+- **Unit specs only.** `LuneTest.datastores` is nil in Studio, which has the real DataStoreService.
 
 ## Remotes table
 

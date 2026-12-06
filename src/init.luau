@@ -37,11 +37,19 @@ export type Network = {
 	player: () -> Player,
 }
 
+-- In-memory DataStores; see README "Fake DataStores".
+export type DataStores = {
+	use: (seed: { [string]: { [string]: any } }?) -> { [string]: { [string]: any } },
+	reset: () -> (),
+}
+
 local LuneTest = {}
 
 LuneTest.expect = require(script.Expect)
 -- Installed by the Lune CLI for unit specs. nil inside Studio, which has the real network.
 LuneTest.network = (nil :: any) :: Network
+-- Installed by the Lune CLI for unit specs. nil inside Studio, which has the real DataStoreService.
+LuneTest.datastores = (nil :: any) :: DataStores
 
 -- Spec modules under `container`, in a stable order. Other modules are helpers.
 function LuneTest.collect(container: Instance?): { ModuleScript }

@@ -158,6 +158,7 @@ footer a { margin: 0 9px; }
 			<a href="#modes">Test kinds</a>
 			<a href="#write">Writing tests</a>
 			<a href="#network">Network</a>
+			<a href="#datastores">DataStores</a>
 			<a href="#ci">CI/CD</a>
 			<a href="#agents">AI agents</a>
 			<a class="gh" href="https://github.com/AustinBarikdar/LuneTest">GitHub</a>
@@ -200,7 +201,7 @@ footer a { margin: 0 9px; }
 <span class="dim">[lunetest] 2 of 3 e2e specs need Studio</span>
 <span class="dim">[lunetest] running in Studio (in the background)...</span>
   <span class="ok">PASS</span>  [server] Combat/RaycastSpec › ray into empty space hits nothing  <span class="dim">(studio)</span>
-  <span class="ok">PASS</span>  [client] HudSpec › PlayerGui exists  <span class="dim">(studio)</span>
+  <span class="ok">PASS</span>  [client] ExampleClientSpec › has a character  <span class="dim">(studio)</span>
 
 <span class="dim">[lunetest]</span> <span class="no">5 passed, 1 failed</span> <span class="dim">(8.06s)</span></pre>
 	</div>
@@ -233,11 +234,11 @@ footer a { margin: 0 9px; }
 
 <section class="wrap">
 	<h2>Lune first, Studio only when needed</h2>
-	<p class="sub">Many specs written for Studio pass in Lune too, so every e2e spec is tried there first. Studio opens only for the ones that need it.</p>
+	<p class="sub">Many specs written for Studio pass in Lune too, so every e2e spec is tried there first. LuneTest fills in the parts of the engine that are plain bookkeeping, such as a player with a PlayerGui and Backpack, BindableEvents, TweenInfo and place ids, each checked against real Studio. Physics, input and layout are left to Studio, which opens only for the specs that need it.</p>
 	<div class="flow">
 		<div><b>Build</b>Rojo builds your project with the test runtime and specs injected. Your own project file is untouched.</div>
 		<div><b>Try in Lune</b>Server and shared specs run as a simulated server, client specs as a simulated client.</div>
-		<div><b>Fall back</b>A spec with any failure is rerun in Studio (or the cloud). That result is final, so Lune can't cause a false failure.</div>
+		<div><b>Fall back</b>A spec with any failure is rerun in Studio (or the cloud). That result is final, so Lune can't cause a false failure. <code>--why</code> prints what sent each one there.</div>
 		<div><b>Remember</b>Specs that needed Studio skip the Lune attempt next time. Editing a spec retries it.</div>
 	</div>
 </section>
@@ -304,6 +305,36 @@ footer a { margin: 0 9px; }
 				<li><b>Handler errors fail the test.</b> An error inside a remote handler isn't lost.</li>
 				<li><b>Spy on traffic.</b> <code>network.spy(remote)</code> records everything sent through a remote.</li>
 				<li><b>Remotes from a table.</b> Declare your remotes in the config and they exist in every test.</li>
+			</ul>
+		</div>
+	</div>
+</section>
+
+<section class="wrap" id="datastores">
+	<h2>Test saved data with a table</h2>
+	<p class="sub"><code>LuneTest.datastores</code> swaps DataStoreService for in-memory stores inside Lune. Hand it the data a player already has, run your code, and check what was saved. No Studio, no published place.</p>
+	<div class="split">
+<pre class="code">[<span class="s">"a returning player keeps their coins"</span>] = <span class="k">function</span>()
+	<span class="k">local</span> data = datastores.<span class="f">use</span>({
+		PlayerData = { Player_1 = { coins = <span class="s">50</span> } },
+	})
+
+	<span class="k">local</span> store = DataStoreService:<span class="f">GetDataStore</span>(<span class="s">"PlayerData"</span>)
+	store:<span class="f">UpdateAsync</span>(<span class="s">"Player_1"</span>, <span class="k">function</span>(old)
+		old.coins += <span class="s">10</span>
+		<span class="k">return</span> old
+	<span class="k">end</span>)
+
+	<span class="f">expect</span>(data.PlayerData.Player_1.coins).<span class="f">toBe</span>(<span class="s">60</span>)
+	datastores.<span class="f">reset</span>()
+<span class="k">end</span>,</pre>
+		<div>
+			<ul class="ticks">
+				<li><b>Fill it with a table.</b> <code>datastores.use(seed)</code> takes store name → key → value.</li>
+				<li><b>Read it back as a table.</b> It returns the live contents, so you assert on what your code saved.</li>
+				<li><b>Honest where it matters.</b> Values are copied in and out, and saving an Instance or a function throws.</li>
+				<li><b>The usual calls.</b> <code>GetAsync</code>, <code>SetAsync</code>, <code>UpdateAsync</code>, <code>IncrementAsync</code> and <code>RemoveAsync</code>.</li>
+				<li><b>Off until you ask.</b> Without <code>use()</code>, DataStores refuse like an unpublished place, so ProfileStore keeps its own mock mode.</li>
 			</ul>
 		</div>
 	</div>
