@@ -226,6 +226,7 @@ lune run test unit Economy           # tests whose name contains "Economy"
 lune run test unit Economy Network   # ...or "Network"
 lune run test e2e server             # e2e tests whose name contains "server"
 lune run test --fresh                # retry every e2e spec in Lune, ignoring the cache
+lune run test --why                  # also print why each spec couldn't finish in Lune
 lune run test --cloud                # CI: server/shared e2e specs on Roblox's servers, no Studio
 ```
 

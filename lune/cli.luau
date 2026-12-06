@@ -8,6 +8,7 @@
 --   lune run test e2e                 only Studio specs
 --   lune run test unit Economy Coins  only tests whose name contains "Economy" or "Coins"
 --   lune run test --fresh             forget which e2e specs needed Studio last time
+--   lune run test --why               say why each e2e spec couldn't finish in Lune
 --   lune run test --cloud             run server/shared e2e specs on Roblox's servers (CI)
 --   lune run test --cloud --dry-run   print the Open Cloud calls without sending them
 --
@@ -496,12 +497,14 @@ local function run(config: Config)
 	local started = DateTime.now().unixTimestampMillis
 	local mode = "all"
 	local filters = {}
-	local fresh, useCloud, dryRun = false, false, false
+	local fresh, useCloud, dryRun, why = false, false, false, false
 	for _, arg in process.args do
 		if arg == "unit" or arg == "e2e" then
 			mode = arg
 		elseif arg == "--fresh" then
 			fresh = true
+		elseif arg == "--why" then
+			fresh, why = true, true -- a cached spec skips Lune, so it would have no reason to show
 		elseif arg == "--cloud" then
 			useCloud = true
 		elseif arg == "--dry-run" then
@@ -618,6 +621,7 @@ local function run(config: Config)
 
 		local passed: Results = { passed = 0, failed = 0, log = {} }
 		local fallBack: { string } = {}
+		local reasons: { [string]: string } = {} -- first Lune failure of each spec, for --why
 		local hashes: { [string]: string } = {}
 		local known = 0
 		for _, bucket in e2eFolders do
@@ -653,6 +657,7 @@ local function run(config: Config)
 					ranSpecs[entry.spec] = true
 					if entry.status == "fail" then
 						failedSpecs[entry.spec] = true
+						reasons[entry.spec] = reasons[entry.spec] or `{entry.name}: {entry.message or "failed"}`
 					end
 				end
 				for _, entry in results.log do
@@ -666,6 +671,7 @@ local function run(config: Config)
 				for _, name in attempt do
 					failedSpecs[name] = true
 					ranSpecs[name] = true
+					reasons[name] = `{name}: {results}`
 				end
 			end
 			for name in failedSpecs do
@@ -694,6 +700,13 @@ local function run(config: Config)
 					then ` ({known} known from last run)`
 					else ""}`
 			)
+			if why then
+				for _, name in fallBack do
+					-- The first line is the error; the rest is Lune's own stack.
+					local reason = string.match(reasons[name] or "", "^[^\n]*")
+					stdio.write(`  {stdio.style("dim")}{if reason == "" then name else reason}{stdio.style("reset")}\n`)
+				end
+			end
 		end
 	end
 
