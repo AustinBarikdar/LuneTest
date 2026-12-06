@@ -174,7 +174,10 @@ return function(game: any, waitTimeout: number)
 	local network = {}
 	local player: any = nil
 	local playerAdded, playerRemoving = Signal(), Signal()
-	local spies: { [any]: { any } } = setmetatable({}, { __mode = "k" }) :: any
+	-- Tables keyed by an Instance hold it strongly on purpose. Lune hands out a userdata
+	-- wrapper per instance and frees it when no script holds one, so a weak key would
+	-- drop a remote's handlers the next time the garbage collector runs.
+	local spies: { [any]: { any } } = {}
 
 	local function record(remote: any, direction: string, args: { n: number, [number]: any })
 		local log = spies[remote]
@@ -207,7 +210,7 @@ return function(game: any, waitTimeout: number)
 	end
 
 	-- Per-instance signals and callbacks, created on first access.
-	local signals: { [any]: { [string]: any } } = setmetatable({}, { __mode = "k" }) :: any
+	local signals: { [any]: { [string]: any } } = {}
 	local function signalOf(instance: any, name: string): any
 		signals[instance] = signals[instance] or {}
 		local signal = signals[instance][name]
@@ -252,7 +255,7 @@ return function(game: any, waitTimeout: number)
 	end
 
 	-- RemoteFunction callbacks run in the realm that assigned them.
-	local callbacks: { [any]: { [string]: { fn: any, realm: Realm } } } = setmetatable({}, { __mode = "k" }) :: any
+	local callbacks: { [any]: { [string]: { fn: any, realm: Realm } } } = {}
 	local function invoke(self: any, name: string, direction: string, args: { n: number, [number]: any }, ...: any)
 		record(self, direction, args)
 		local deadline = os.clock() + waitTimeout
@@ -295,7 +298,7 @@ return function(game: any, waitTimeout: number)
 
 	-- BindableEvents never cross the network but copy their arguments the same way, and
 	-- unlike remotes they drop fires nobody is listening to.
-	local bindableEvents: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
+	local bindableEvents: { [any]: any } = {}
 	local function eventOf(self: any): any
 		bindableEvents[self] = bindableEvents[self] or Signal()
 		return bindableEvents[self]

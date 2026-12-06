@@ -164,7 +164,7 @@ end
 -- In-memory DataStores, off until a spec calls LuneTest.datastores.use(). Store name
 -- (plus "/scope" when one is given) -> key -> value.
 local stores: { [string]: { [string]: any } }? = nil
-local storeNames: { [any]: string } = setmetatable({}, { __mode = "k" }) :: any
+local storeNames: { [any]: string } = {} -- strong keys: see the note in network.luau
 
 -- What comes back from a DataStore is a copy, and only plain data can go in.
 local function storable(value: any): any
